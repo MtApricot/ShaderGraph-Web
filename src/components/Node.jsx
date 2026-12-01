@@ -19,13 +19,13 @@ function NodePort({ port, nodeId, direction, onStartLink, showValue, stacked }) 
         data-node={nodeId} data-port={port.id} data-type={direction}
       />
       <div className={`flex min-w-0 flex-1 ${vector && stacked ? 'flex-col justify-center gap-0' : 'items-center gap-1.5'} ${output ? 'text-right' : ''}`}>
-        <span className="min-w-0 flex-1 truncate leading-3 text-[#ddd]">{port.name}</span>
+        <span className="min-w-0 flex-1 truncate leading-3 text-[#e5e5e5]">{port.name}</span>
         {isColor ? (
           <span className="h-4 w-9 shrink-0 rounded border border-white/25"
             style={{ backgroundColor: blenderColorToHex(value) }} />
         ) : value !== undefined && (
           <span className={`shrink-0 rounded bg-[#222] px-1.5 font-mono font-semibold leading-3 tabular-nums text-white ${vector ? 'truncate text-[10px]' : 'max-w-[120px] truncate py-0.5 text-xs'}`}>
-            {formatBlenderValue(value, true)}
+            {formatBlenderValue(value)}
           </span>
         )}
       </div>

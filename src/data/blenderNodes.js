@@ -174,11 +174,19 @@ export function parseBlenderGraph(data, fallbackTitle = 'Blender') {
   };
 }
 
-export function formatBlenderValue(value, compact = false) {
+const valueFormatter = new Intl.NumberFormat('en-US', {
+  maximumFractionDigits: 2,
+  useGrouping: false
+});
+
+export function formatBlenderValue(value) {
   if (Array.isArray(value)) {
-    return `(${value.map((component) => formatBlenderValue(component, compact)).join(', ')})`;
+    return `(${value.map((component) => formatBlenderValue(component)).join(', ')})`;
   }
   if (typeof value === 'boolean') return value ? 'オン' : 'オフ';
-  if (typeof value === 'number') return compact ? String(Number(value.toPrecision(6))) : String(value);
+  if (typeof value === 'number') {
+    const formatted = valueFormatter.format(value);
+    return formatted === '-0' ? '0' : formatted;
+  }
   return value === '' ? '空文字列' : value;
 }

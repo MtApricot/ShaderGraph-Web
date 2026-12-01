@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { db, auth } from './api/firebase';
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import { doc, getDoc, setDoc, addDoc, collection } from 'firebase/firestore';
@@ -14,6 +14,8 @@ import { importBlenderGraphFile, parseBlenderGraph } from './data/blenderNodes';
 import BlendTreeDialog from './components/BlendTreeDialog';
 
 import { NODE_WIDTH, nodeHeight } from './data/nodeLayout';
+
+import { clampScale } from './data/canvasZoom';
 
 const NODE_MARGIN = 20;
 
@@ -55,6 +57,7 @@ const findFreeNodePosition = (desiredX, desiredY, existingNodes, probeNode) => {
 };
 
 export default function App() {
+  const viewport = useRef(null);
   const graph = useGraph();
   const [user, setUser] = useState(null);
   const [graphId, setGraphId] = useState(null);
@@ -124,58 +127,54 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    const surface = viewport.current;
+    const visible = window.visualViewport;
+    if (!surface || !visible) return;
+
+    const syncViewport = () => {
+      surface.dataset.narrow = String(visible.width < 768);
+      surface.style.width = `${visible.width}px`;
+      surface.style.height = `${visible.height}px`;
+      surface.style.left = `${visible.offsetLeft}px`;
+      surface.style.top = `${visible.offsetTop}px`;
+    };
+    syncViewport();
+    visible.addEventListener('resize', syncViewport);
+    visible.addEventListener('scroll', syncViewport);
+    return () => {
+      visible.removeEventListener('resize', syncViewport);
+      visible.removeEventListener('scroll', syncViewport);
+    };
+  }, [isLoading]);
+
   const fitToNodes = (nodes) => {
-    if (!nodes || nodes.length === 0) return;
-    const canvasEl = document.getElementById('graph-canvas');
-    if (!canvasEl) return;
-    const rect = canvasEl.getBoundingClientRect();
-    const padding = 40; // px
+    const canvas = document.getElementById('graph-canvas');
+    if (!canvas || !nodes?.length) return;
+    const { width, height } = canvas.getBoundingClientRect();
+    if (!width || !height) return;
 
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    nodes.forEach((n) => {
-      const h = nodeHeight(n);
-      minX = Math.min(minX, n.x);
-      minY = Math.min(minY, n.y);
-      maxX = Math.max(maxX, n.x + NODE_WIDTH);
-      maxY = Math.max(maxY, n.y + h);
+    for (const node of nodes) {
+      minX = Math.min(minX, node.x);
+      minY = Math.min(minY, node.y);
+      maxX = Math.max(maxX, node.x + NODE_WIDTH);
+      maxY = Math.max(maxY, node.y + nodeHeight(node));
+    }
+    const padding = Math.min(40, width / 8, height / 8);
+    const scale = clampScale(Math.min(
+      (width - padding * 2) / (maxX - minX),
+      (height - padding * 2) / (maxY - minY)
+    ));
+    setCanvasScale(scale);
+    setCanvasOffset({
+      x: width / 2 - scale * (minX + maxX) / 2,
+      y: height / 2 - scale * (minY + maxY) / 2
     });
-
-    const contentW = Math.max(10, maxX - minX);
-    const contentH = Math.max(10, maxY - minY);
-
-    const scaleX = (rect.width - padding * 2) / contentW;
-    const scaleY = (rect.height - padding * 2) / contentH;
-    const s = Math.min(scaleX, scaleY, 2.5);
-    // center
-    const centerX = minX + contentW / 2;
-    const centerY = minY + contentH / 2;
-
-    const offsetX = rect.width / 2 - s * centerX;
-    const offsetY = rect.height / 2 - s * centerY;
-
-    setCanvasScale(s);
-    setCanvasOffset({ x: Number(offsetX.toFixed(2)), y: Number(offsetY.toFixed(2)) });
   };
 
   const fitToNode = (node) => {
-    if (!node) return;
-    const canvasEl = document.getElementById('graph-canvas');
-    if (!canvasEl) return;
-    const rect = canvasEl.getBoundingClientRect();
-    const padding = 40;
-    const nodeH = nodeHeight(node);
-    const contentW = NODE_WIDTH;
-    const contentH = nodeH;
-    const scaleX = (rect.width - padding * 2) / contentW;
-    const scaleY = (rect.height - padding * 2) / contentH;
-    const s = Math.min(scaleX, scaleY, 2.5);
-    const centerX = node.x + contentW / 2;
-    const centerY = node.y + contentH / 2;
-    const offsetX = rect.width / 2 - s * centerX;
-    const offsetY = rect.height / 2 - s * centerY;
-
-    setCanvasScale(Number(s.toFixed(2)));
-    setCanvasOffset({ x: Number(offsetX.toFixed(2)), y: Number(offsetY.toFixed(2)) });
+    if (node) fitToNodes([node]);
   };
 
   const handleSave = async () => {
@@ -411,30 +410,32 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden text-[#e0e0e0]">
-      <Toolbar 
-        title={title} setTitle={setTitle} 
-        onAdd={handleAddNodeAtCenter} onSave={handleSave} onShare={() => setShowShare(true)}
-        isViewOnly={isViewOnly}
-        onCategoriesClick={() => setShowCategoryManager(true)}
-        presetType={presetType}
-        onPresetTypeChange={setPresetType}
-        onImport={handleImportGraph}
-        importing={importing}
-      />
-      <Canvas
-        graph={graph}
-        isViewOnly={isViewOnly}
-        scale={canvasScale}
-        onScaleChange={setCanvasScale}
-        offset={canvasOffset}
-        onOffsetChange={setCanvasOffset}
-        onMouseDown={() => graph.setSelectedNodeId(null)}
-        onSpaceKeyPress={presetType !== 'normal' ? () => setShowNodeSearchModal(true) : undefined}
-        onFitAll={() => fitToNodes(graph.nodes)}
-      />
-      
-      <Inspector 
+    <div ref={viewport} className="group absolute inset-0 flex h-full w-full flex-col overflow-hidden text-[#e0e0e0] md:flex-row data-[narrow=true]:flex-col">
+      <div className="relative isolate flex min-h-0 min-w-0 flex-1">
+        <Toolbar
+          title={title} setTitle={setTitle}
+          onAdd={handleAddNodeAtCenter} onSave={handleSave} onShare={() => setShowShare(true)}
+          isViewOnly={isViewOnly}
+          onCategoriesClick={() => setShowCategoryManager(true)}
+          presetType={presetType}
+          onPresetTypeChange={setPresetType}
+          onImport={handleImportGraph}
+          importing={importing}
+        />
+        <Canvas
+          graph={graph}
+          isViewOnly={isViewOnly}
+          scale={canvasScale}
+          onScaleChange={setCanvasScale}
+          offset={canvasOffset}
+          onOffsetChange={setCanvasOffset}
+          onMouseDown={() => graph.setSelectedNodeId(null)}
+          onSpaceKeyPress={presetType !== 'normal' ? () => setShowNodeSearchModal(true) : undefined}
+          onFitAll={() => fitToNodes(graph.nodes)}
+        />
+      </div>
+      <Inspector
+        key={graph.selectedNodeId}
         selectedNode={graph.nodes.find(n => n.id === graph.selectedNodeId)}
         links={graph.links}
         updateNode={graph.updateNode} deleteNode={graph.deleteNode}
@@ -443,7 +444,6 @@ export default function App() {
         removePort={removePort}
         isViewOnly={isViewOnly} onClose={() => graph.setSelectedNodeId(null)}
         categories={categories}
-        onCategoriesChange={setCategories}
         onOpenCategories={() => setShowCategoryManager(true)}
       />
       {blendProject && (

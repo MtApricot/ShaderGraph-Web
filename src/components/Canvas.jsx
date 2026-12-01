@@ -1,9 +1,8 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Node from './Node';
 import { NODE_WIDTH, nodeHeight, portCenterY } from '../data/nodeLayout';
 
-const MIN_SCALE = 0.2;
-const MAX_SCALE = 2.5;
+import { MIN_SCALE, MAX_SCALE, clampScale, zoomOffset } from '../data/canvasZoom';
 
 const Canvas = ({
   graph,
@@ -19,6 +18,8 @@ const Canvas = ({
   const { nodes, links, setLinks, selectedNodeId, setSelectedNodeId, selectedLinkId, setSelectedLinkId, activeLink, setActiveLink } = graph;
   const { draggingNodeId, setDraggingNodeId, setNodes } = graph;
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const canvas = useRef(null);
+  const pinchStart = useRef(null);
 
   const linkedInputs = useMemo(() => {
     const result = new Map();
@@ -31,9 +32,10 @@ const Canvas = ({
 
   const getLinkKey = useCallback((l) => l.id ?? `${l.fromNode}-${l.fromPort}-${l.toNode}-${l.toPort}`, []);
 
-  // Keyboard events for deletion
+  // Keyboard shortcuts for the graph
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (document.querySelector('dialog:modal')) return;
       // Space key for search modal
       if (e.code === 'Space' && onSpaceKeyPress && !isViewOnly && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
         e.preventDefault();
@@ -121,23 +123,59 @@ const Canvas = ({
     setDraggingNodeId(null);
   };
 
-  const handleWheel = (e) => {
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey) {
-      const zoomDelta = -e.deltaY * 0.001;
-      const next = Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale + zoomDelta));
-      onScaleChange?.(Number(next.toFixed(2)));
-      return;
-    }
-    onOffsetChange?.({
-      x: offset.x - e.deltaX,
-      y: offset.y - e.deltaY
-    });
-  };
+  const zoomAt = useCallback((requestedScale, anchor, startScale = scale, startOffset = offset) => {
+    const nextScale = clampScale(requestedScale);
+    onScaleChange?.(nextScale);
+    onOffsetChange?.(zoomOffset(startOffset, startScale, nextScale, anchor));
+  }, [scale, offset, onScaleChange, onOffsetChange]);
+
+  useEffect(() => {
+    const element = canvas.current;
+    const getAnchor = (event) => {
+      const rect = element.getBoundingClientRect();
+      return {
+        x: Number.isFinite(event.clientX) ? event.clientX - rect.left : rect.width / 2,
+        y: Number.isFinite(event.clientY) ? event.clientY - rect.top : rect.height / 2
+      };
+    };
+    const handleWheel = (event) => {
+      if (event.target.closest?.('[data-canvas-controls]') && !event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? element.clientHeight : 1;
+      if (event.ctrlKey || event.metaKey) {
+        if (!pinchStart.current) {
+          zoomAt(scale * Math.exp(-event.deltaY * unit * 0.002), getAnchor(event));
+        }
+      } else {
+        onOffsetChange?.({ x: offset.x - event.deltaX * unit, y: offset.y - event.deltaY * unit });
+      }
+    };
+
+    const handlePinch = (event) => {
+      event.preventDefault();
+      if (event.type === 'gesturestart') {
+        pinchStart.current = { scale, offset, anchor: getAnchor(event) };
+      } else if (event.type === 'gestureend') {
+        pinchStart.current = null;
+      } else if (pinchStart.current && Number.isFinite(event.scale)) {
+        const start = pinchStart.current;
+        zoomAt(start.scale * event.scale, start.anchor, start.scale, start.offset);
+      }
+    };
+
+    // Use non-passive listeners on the canvas so the gesture does not zoom the page.
+    element.addEventListener('wheel', handleWheel, { passive: false });
+    const pinchEvents = ['gesturestart', 'gesturechange', 'gestureend'];
+    pinchEvents.forEach((type) => element.addEventListener(type, handlePinch, { passive: false }));
+    return () => {
+      element.removeEventListener('wheel', handleWheel);
+      pinchEvents.forEach((type) => element.removeEventListener(type, handlePinch));
+    };
+  }, [scale, offset, zoomAt, onOffsetChange]);
 
   const setScaleClamped = (nextScale) => {
-    const clamped = Math.min(MAX_SCALE, Math.max(MIN_SCALE, nextScale));
-    onScaleChange?.(Number(clamped.toFixed(2)));
+    const element = canvas.current;
+    zoomAt(nextScale, { x: element.clientWidth / 2, y: element.clientHeight / 2 });
   };
 
   const handleSliderChange = (e) => {
@@ -245,12 +283,12 @@ const Canvas = ({
 
   return (
     <div 
+      ref={canvas}
       id="graph-canvas"
-      className="flex-grow relative overflow-hidden bg-[#1e1e1e] cursor-crosshair"
+      className="relative min-h-0 min-w-0 flex-1 overflow-hidden bg-[#1e1e1e] cursor-crosshair"
       style={{ backgroundImage: 'radial-gradient(#333 1px, transparent 1px)', backgroundSize: '30px 30px' }}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
-      onWheel={handleWheel}
       onMouseDown={(e) => {
         setSelectedNodeId(null);
         setSelectedLinkId(null);
@@ -374,7 +412,8 @@ const Canvas = ({
         </svg>
       </div>
       
-      <div className="absolute bottom-4 left-4 z-[2000] flex items-center gap-2 px-3 py-2 bg-black/55 border border-[#444] rounded text-[11px] text-[#cfcfcf] backdrop-blur-sm">
+      <div data-canvas-controls onMouseDown={(event) => event.stopPropagation()}
+        className="absolute bottom-2 left-2 z-[2000] flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1.5 px-2 py-1.5 sm:bottom-4 sm:left-4 bg-black/55 border border-[#444] rounded text-[11px] text-[#cfcfcf] backdrop-blur-sm">
         <button
           className="px-2 h-6 rounded bg-[#2b2b2b] border border-[#555] hover:bg-[#3a3a3a] text-[10px]"
           onClick={() => onFitAll && onFitAll()}
@@ -385,7 +424,7 @@ const Canvas = ({
         </button>
         <button
           className="w-6 h-6 rounded bg-[#2b2b2b] border border-[#555] hover:bg-[#3a3a3a] text-xs"
-          onClick={() => setScaleClamped(scale - 0.1)}
+          onClick={() => setScaleClamped(scale / 1.25)}
           title="Zoom Out"
           type="button"
         >
@@ -395,15 +434,15 @@ const Canvas = ({
           type="range"
           min={MIN_SCALE}
           max={MAX_SCALE}
-          step={0.05}
+          step="any"
           value={scale}
           onChange={handleSliderChange}
-          className="w-28 accent-blue-500"
+          className="w-16 min-w-0 accent-blue-500 sm:w-28"
           aria-label="Zoom"
         />
         <button
           className="w-6 h-6 rounded bg-[#2b2b2b] border border-[#555] hover:bg-[#3a3a3a] text-xs"
-          onClick={() => setScaleClamped(scale + 0.1)}
+          onClick={() => setScaleClamped(scale * 1.25)}
           title="Zoom In"
           type="button"
         >

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Trash2, Settings, Plus, X, Layers, LogIn, LogOut, Palette, Tags } from 'lucide-react';
+import { Trash2, Settings, Plus, X, Layers, LogIn, LogOut, Tags } from 'lucide-react';
 import ColorPalette from './ColorPalette';
 import { formatBlenderValue } from '../data/blenderNodes';
 import { blenderColorToHex, hexToBlenderColor, isBlenderColorPort } from '../data/blenderColor';
@@ -15,18 +15,14 @@ function PortValue({ port, linked, onChange }) {
         <span className="text-[#aaa]">{value === undefined ? '接続済み' : '接続済み · 未接続時の値'}</span>
       )}
       {color ? (
-        <div className="flex items-center gap-2">
-          {onChange ? (
-            <input type="color" value={color}
-              aria-label={`${port.name} の色を選択`}
-              className="h-7 w-12 cursor-pointer rounded border border-[#555] bg-[#222]"
-              onChange={(event) => onChange(hexToBlenderColor(event.target.value, value[3]))} />
-          ) : (
-            <span className="h-5 w-9 rounded border border-white/25" style={{ backgroundColor: color }} />
-          )}
-          <span className="font-mono text-sm text-white" title={formatBlenderValue(value)}>
-            {color.toUpperCase()} <span className="text-xs text-[#ccc]">A {formatBlenderValue(value[3], true)}</span>
-          </span>
+        <div className="w-full min-w-0 space-y-1">
+          <ColorPalette
+            color={color}
+            label={port.name}
+            onColorChange={(hex) => onChange?.(hexToBlenderColor(hex, value[3]))}
+            isViewOnly={!onChange}
+          />
+          <div className="text-xs text-[#bbb]">不透明度 {formatBlenderValue(value[3] * 100)}%</div>
         </div>
       ) : value !== undefined && (
         <span className="break-all rounded bg-[#222] px-2 py-0.5 font-mono text-sm font-semibold tabular-nums text-white"
@@ -38,7 +34,7 @@ function PortValue({ port, linked, onChange }) {
   );
 }
 
-const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, addPort, removePort, isViewOnly, onClose, categories, onCategoriesChange, onOpenCategories }) => {
+const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, addPort, removePort, isViewOnly, onClose, categories, onOpenCategories }) => {
   if (!selectedNode) return null;
 
   const linkedInputs = selectedNode.presetType?.startsWith('blender-')
@@ -46,15 +42,17 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
     : null;
 
   return (
-    <div className="w-80 bg-[#1c1c1c] border-l border-[#333] transition-all flex flex-col shadow-2xl z-40 h-full text-[#e0e0e0] font-sans">
+    <aside aria-label="Node Inspector"
+      className="z-40 flex h-[48%] max-h-96 min-h-0 w-full shrink-0 flex-col border-t border-[#333] bg-[#1c1c1c] font-sans text-[#e0e0e0] shadow-2xl md:h-full md:max-h-none md:w-80 md:border-l md:border-t-0 group-data-[narrow=true]:h-[48%] group-data-[narrow=true]:max-h-96 group-data-[narrow=true]:w-full group-data-[narrow=true]:border-l-0 group-data-[narrow=true]:border-t">
       {/* Header */}
-      <div className="px-4 py-3 border-b border-[#333] flex justify-between items-center bg-[#252525]">
+      <div className="shrink-0 px-4 py-2 border-b border-[#333] flex justify-between items-center bg-[#252525]">
         <h2 className="text-sm font-semibold flex items-center gap-2 text-white">
           <Settings size={16} className="text-[#888]" /> 
           Node Inspector
         </h2>
         <button 
-          onClick={onClose} 
+          onClick={onClose}
+          aria-label="Close Inspector"
           className="p-1 hover:bg-[#3c3c3c] rounded-md text-[#888] hover:text-white transition-colors"
         >
           <X size={16} />
@@ -62,7 +60,7 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
       </div>
       
       {/* Scrollable Content */}
-      <div className="p-4 overflow-y-auto flex-grow text-xs space-y-6">
+      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overflow-x-hidden overscroll-contain p-4 text-xs">
         
         {/* General Info Section */}
         <div className="space-y-3">
@@ -103,16 +101,6 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
             </div>
           </div>
 
-          <div className="space-y-2">
-            <label className="text-[#888] flex items-center gap-2">
-              <Palette size={12} /> Node Color
-            </label>
-            <ColorPalette 
-              color={selectedNode.color}
-              onColorChange={(color) => updateNode(selectedNode.id, { color })}
-              isViewOnly={isViewOnly}
-            />
-          </div>
         </div>
 
         <div className="h-px bg-[#333] my-4" />
@@ -122,7 +110,7 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
             {selectedNode.settings.map(({ id, name, value }) => (
               <React.Fragment key={id}>
                 <dt className="text-[#aaa]">{name}</dt>
-                <dd className="break-all tabular-nums">{formatBlenderValue(value, true)}</dd>
+                <dd className="break-all tabular-nums">{formatBlenderValue(value)}</dd>
               </React.Fragment>
             ))}
           </dl>
@@ -152,7 +140,7 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
                     value={port.name}
                     onChange={(e) => updatePort(selectedNode.id, 'inputs', index, { name: e.target.value })}
                     disabled={isViewOnly}
-                    className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
+                    className="min-w-0 flex-1 bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
                     placeholder="Port Name"
                   />
                   {!isViewOnly && (
@@ -202,7 +190,7 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
                     value={port.name}
                     onChange={(e) => updatePort(selectedNode.id, 'outputs', index, { name: e.target.value })}
                     disabled={isViewOnly}
-                    className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
+                    className="min-w-0 flex-1 bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
                     placeholder="Port Name"
                   />
                   {!isViewOnly && (
@@ -226,20 +214,19 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
           </div>
         </div>
 
+        {/* Footer Actions */}
+        {!isViewOnly && (
+          <div className="p-4 border-t border-[#333] bg-[#252525] space-y-3">
+            <button
+              onClick={() => deleteNode(selectedNode.id)}
+              className="w-full py-2 bg-red-500/10 border border-red-500/30 text-red-500 rounded hover:bg-red-500 hover:text-white transition-all flex items-center justify-center gap-2 font-medium text-sm"
+            >
+              <Trash2 size={16}/> Delete Node
+            </button>
+          </div>
+        )}
       </div>
-
-      {/* Footer Actions */}
-      {!isViewOnly && (
-        <div className="p-4 border-t border-[#333] bg-[#252525] space-y-3">
-          <button 
-            onClick={() => deleteNode(selectedNode.id)}
-            className="w-full py-2 bg-red-500/10 border border-red-500/30 text-red-500 rounded hover:bg-red-500 hover:text-white transition-all flex items-center justify-center gap-2 font-medium text-sm"
-          >
-            <Trash2 size={16}/> Delete Node
-          </button>
-        </div>
-      )}
-    </div>
+    </aside>
   );
 };
 

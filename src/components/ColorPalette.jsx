@@ -1,8 +1,15 @@
 import React, { useState } from 'react';
 
-const ColorPalette = ({ color, onColorChange, isViewOnly }) => {
+const ColorPalette = ({ color, label, onColorChange, isViewOnly }) => {
   const [showPicker, setShowPicker] = useState(false);
+  const [draft, setDraft] = useState(null);
   const size = 200;
+
+  const selectColor = (hex) => {
+    if (hex.toLowerCase() !== color.toLowerCase()) onColorChange(hex);
+    setDraft(null);
+    setShowPicker(false);
+  };
 
   // SVG ベースの円形カラーピッカー（複数の円環で構成）
   const generateColorWheel = () => {
@@ -35,10 +42,7 @@ const ColorPalette = ({ color, onColorChange, isViewOnly }) => {
             d={`M ${x1} ${y1} L ${x2} ${y2} L ${x3} ${y3} L ${x4} ${y4} Z`}
             fill={hslColor}
             stroke="none"
-            onClick={() => {
-              onColorChange(hslToHex(i, 100, light));
-              setShowPicker(false);
-            }}
+            onClick={() => selectColor(hslToHex(i, 100, light))}
             className="cursor-pointer hover:brightness-110 transition-all"
           />
         );
@@ -47,51 +51,68 @@ const ColorPalette = ({ color, onColorChange, isViewOnly }) => {
     return slices;
   };
 
-  const handleInputChange = (e) => {
-    const value = e.target.value;
-    if (/^#[0-9A-F]{6}$/i.test(value) || value === '') {
-      onColorChange(value);
+  const commitHex = () => {
+    const hex = draft?.trim();
+    if (hex && /^#?[0-9a-f]{6}$/i.test(hex)) {
+      selectColor(hex.startsWith('#') ? hex : `#${hex}`);
+    } else {
+      setDraft(null);
     }
   };
 
   return (
     <div className="space-y-2">
       <div className="flex items-center gap-2">
-        <div 
-          className="w-8 h-8 rounded border-2 border-[#555] cursor-pointer transition-transform hover:scale-110"
-          style={{ backgroundColor: color || '#888' }}
-          onClick={() => !isViewOnly && setShowPicker(!showPicker)}
-        />
-        <input 
-          type="text" 
-          value={color || ''}
-          onChange={handleInputChange}
-          disabled={isViewOnly}
-          placeholder="#000000"
-          className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 text-xs outline-none focus:border-[#3b82f6] focus:ring-1 focus:ring-[#3b82f6] transition-all disabled:opacity-50 font-mono"
-        />
+        {isViewOnly ? (
+          <>
+            <span className="h-7 w-10 rounded border border-[#555]" style={{ backgroundColor: color }} />
+            <span className="font-mono text-white">{color.toUpperCase()}</span>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              aria-label={`${label} のカラーパレット`}
+              aria-expanded={showPicker}
+              title="カラーパレット"
+              className="h-7 w-10 shrink-0 rounded border border-[#666] hover:border-white"
+              style={{ backgroundColor: color }}
+              onClick={() => setShowPicker((open) => !open)}
+            />
+            <input
+              type="text"
+              aria-label={`${label} の16進カラーコード`}
+              value={draft ?? color.toUpperCase()}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={commitHex}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') event.currentTarget.blur();
+              }}
+              className="min-w-0 flex-1 rounded border border-[#444] bg-[#2a2a2a] px-2 py-1.5 font-mono text-xs outline-none focus:border-[#3b82f6]"
+            />
+          </>
+        )}
       </div>
 
       {showPicker && !isViewOnly && (
         <div className="bg-[#2a2a2a] border border-[#444] rounded p-3 space-y-2">
           <p className="text-[10px] text-[#888] uppercase font-semibold mb-2">Color Wheel</p>
-          <svg width={size} height={size} className="rounded border border-[#333]">
-            <defs>
-              <filter id="hover-filter">
-                <feGaussianBlur in="SourceGraphic" stdDeviation="0" />
-              </filter>
-            </defs>
+          <svg viewBox={`0 0 ${size} ${size}`} width={size} className="aspect-square max-w-full rounded border border-[#333]">
             {generateColorWheel()}
           </svg>
           
           <div className="flex items-center gap-2 mt-2 pt-2 border-t border-[#333]">
             <p className="text-[10px] text-[#888] uppercase font-semibold">Quick</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {['#3b82f6','#ef4444','#10b981','#f59e0b','#8b5cf6','#ec4899','#06b6d4','#eab308'].map(p => (
-                <button key={p} onClick={() => { onColorChange(p); setShowPicker(false); }} className="w-5 h-5 rounded border border-[#555] hover:scale-110 transition-transform" style={{ backgroundColor: p }} />
+                <button key={p} type="button" aria-label={p} onClick={() => selectColor(p)} className="w-5 h-5 rounded border border-[#555] hover:scale-110 transition-transform" style={{ backgroundColor: p }} />
               ))}
             </div>
           </div>
+          <label className="flex items-center gap-2 text-[#ccc]">
+            <input type="color" value={color} onChange={(event) => onColorChange(event.target.value)} />
+            カスタムカラー
+          </label>
         </div>
       )}
     </div>

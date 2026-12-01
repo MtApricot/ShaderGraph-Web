@@ -3,15 +3,15 @@ import {Plus,Save,Share2,Eye,Tags,Upload} from "lucide-react";
 
 const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesClick,presetType,onPresetTypeChange,onImport,importing }) => {
     return (
-        <div className="absolute top-4 left-4 z-50 flex items-center gap-2 bg-[#252525] p-2 rounded-lg border border-[#444] shadow-2xl">
+        <div className="absolute top-2 left-2 z-[2100] flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1.5 sm:top-4 sm:left-4 sm:max-w-[calc(100%-2rem)] bg-[#252525] p-2 rounded-lg border border-[#444] shadow-2xl">
             <input
                 value={title}
                 onChange={(e) => !isViewOnly && setTitle(e.target.value)}
                 disabled={isViewOnly}
-                className="bg-transparent border-none focus:ring-0 font-bold px-2 w-48 text-sm outline-none text-white"
+                className="bg-transparent border-none focus:ring-0 font-bold px-2 w-32 min-w-0 max-w-full sm:w-48 text-sm outline-none text-white"
                 placeholder="グラフ名"
             />
-            <div className="h-6 w-[1px] bg-[#444] mx-1" />
+            <div className="hidden h-6 w-px bg-[#444] mx-1 lg:block" />
             
             {!isViewOnly && (
               <select 
@@ -29,7 +29,7 @@ const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesCl
                 </optgroup>
               </select>
             )}
-            <div className="h-6 w-[1px] bg-[#444] mx-1" />
+            <div className="hidden h-6 w-px bg-[#444] mx-1 lg:block" />
             {!isViewOnly && (
               <input
                 type="file"
@@ -56,7 +56,7 @@ const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesCl
               </button>
             )}
             {importing && <span role="status" className="text-xs">読み込み中…</span>}
-            <div className="h-6 w-[1px] bg-[#444] mx-1" />
+            <div className="hidden h-6 w-px bg-[#444] mx-1 lg:block" />
             {!isViewOnly && (
                 <>
                 <button onClick={onAdd} className="p-1.5 hover:bg-[#3b82f6] rounded transition-colors" title="Add Node">
