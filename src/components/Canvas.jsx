@@ -35,9 +35,9 @@ const Canvas = ({
   // Keyboard shortcuts for the graph
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (document.querySelector('dialog:modal')) return;
+      if (e.defaultPrevented || document.querySelector('dialog:modal')) return;
       // Space key for search modal
-      if (e.code === 'Space' && onSpaceKeyPress && !isViewOnly && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+      if (e.code === 'Space' && onSpaceKeyPress && !isViewOnly && !['INPUT', 'TEXTAREA', 'BUTTON', 'SELECT'].includes(document.activeElement.tagName)) {
         e.preventDefault();
         onSpaceKeyPress?.();
       }

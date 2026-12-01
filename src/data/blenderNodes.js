@@ -4,6 +4,16 @@ const TREE_PRESETS = new Map([
   ['CompositorNodeTree', 'blender-compositor']
 ]);
 
+const treeLabels = new Map([
+  ['ShaderNodeTree', 'シェーダー'],
+  ['GeometryNodeTree', 'ジオメトリ'],
+  ['CompositorNodeTree', 'コンポジット']
+]);
+
+export function blendTreeLabel(tree) {
+  return `${treeLabels.get(tree.treeType)} · ${tree.label || tree.title}（${tree.nodes.length} ノード）`;
+}
+
 // Blender 5.0.1's default dark node theme.
 const NODE_COLORS = new Map(Object.entries({
   NONE: '#303030',

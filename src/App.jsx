@@ -10,7 +10,7 @@ import ShareModal from './components/ShareModal';
 import CategoryManager from './components/CategoryManager';
 import NodeSearchModal from './components/NodeSearchModal';
 import { createPresetNode, importShaderGraphFile } from './data/unityNodes';
-import { importBlenderGraphFile, parseBlenderGraph } from './data/blenderNodes';
+import { blendTreeLabel, importBlenderGraphFile, parseBlenderGraph } from './data/blenderNodes';
 import BlendTreeDialog from './components/BlendTreeDialog';
 
 import { NODE_WIDTH, nodeHeight } from './data/nodeLayout';
@@ -74,6 +74,9 @@ export default function App() {
   const [presetType, setPresetType] = useState('normal');
   const [importing, setImporting] = useState(false);
   const [blendProject, setBlendProject] = useState(null);
+  const [blendWorkspace, setBlendWorkspace] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const modalOpen = Boolean(blendProject || showCategoryManager || showShare);
   const [categories, setCategories] = useState({
     input: '#3b82f6',
     math: '#d97706',
@@ -130,7 +133,7 @@ export default function App() {
   useEffect(() => {
     const surface = viewport.current;
     const visible = window.visualViewport;
-    if (!surface || !visible) return;
+    if (!surface || !visible || modalOpen) return;
 
     const syncViewport = () => {
       surface.dataset.narrow = String(visible.width < 768);
@@ -146,7 +149,7 @@ export default function App() {
       visible.removeEventListener('resize', syncViewport);
       visible.removeEventListener('scroll', syncViewport);
     };
-  }, [isLoading]);
+  }, [isLoading, modalOpen]);
 
   const fitToNodes = (nodes) => {
     const canvas = document.getElementById('graph-canvas');
@@ -178,58 +181,67 @@ export default function App() {
   };
 
   const handleSave = async () => {
-    if (!user) return;
+    if (!user || isViewOnly || saving || importing) return;
+    setSaving(true);
 
-    if (graphId) {
-      const graphRef = doc(db, 'graphs', graphId);
-      const latestSnap = await getDoc(graphRef);
-      if (!latestSnap.exists()) {
-        alert('グラフが見つかりませんでした。');
-        return;
+    try {
+      if (graphId) {
+        const graphRef = doc(db, 'graphs', graphId);
+        const latestSnap = await getDoc(graphRef);
+        if (!latestSnap.exists()) {
+          alert('グラフが見つかりませんでした。');
+          return;
+        }
+
+        const latest = latestSnap.data();
+        const latestOwnerId = latest.ownerId || null;
+        const latestAllowEdit = latest.allowEdit ?? true;
+        const isOwnerNow = latestOwnerId === user.uid;
+        const canEditNow = isOwnerNow || latestAllowEdit;
+
+        if (!canEditNow || forceViewOnly) {
+          alert('このグラフを編集する権限がありません。');
+          return;
+        }
+
+        const data = {
+          nodes: graph.nodes,
+          links: graph.links,
+          title,
+          categories,
+          presetType,
+          // 共有設定はオーナーだけが変更できる
+          allowEdit: isOwnerNow ? allowEdit : latestAllowEdit,
+          ownerId: latestOwnerId,
+          updatedAt: Date.now()
+        };
+
+        await setDoc(graphRef, data);
+      } else {
+        const data = {
+          nodes: graph.nodes,
+          links: graph.links,
+          title,
+          categories,
+          presetType,
+          allowEdit,
+          ownerId: user.uid,
+          updatedAt: Date.now()
+        };
+
+        const ref = await addDoc(collection(db, 'graphs'), data);
+        setGraphId(ref.id);
+        setOwnerId(user.uid);
+        if (blendWorkspace) syncGraphUrl(ref.id);
+        else window.history.pushState({}, '', `?id=${ref.id}`);
       }
-
-      const latest = latestSnap.data();
-      const latestOwnerId = latest.ownerId || null;
-      const latestAllowEdit = latest.allowEdit ?? true;
-      const isOwnerNow = latestOwnerId === user.uid;
-      const canEditNow = isOwnerNow || latestAllowEdit;
-
-      if (!canEditNow || forceViewOnly) {
-        alert('このグラフを編集する権限がありません。');
-        return;
-      }
-
-      const data = {
-        nodes: graph.nodes,
-        links: graph.links,
-        title,
-        categories,
-        presetType,
-        // 共有設定はオーナーだけが変更できる
-        allowEdit: isOwnerNow ? allowEdit : latestAllowEdit,
-        ownerId: latestOwnerId,
-        updatedAt: Date.now()
-      };
-
-      await setDoc(graphRef, data);
-    } else {
-      const data = {
-        nodes: graph.nodes,
-        links: graph.links,
-        title,
-        categories,
-        presetType,
-        allowEdit,
-        ownerId: user.uid,
-        updatedAt: Date.now()
-      };
-
-      const ref = await addDoc(collection(db, 'graphs'), data);
-      setGraphId(ref.id);
-      setOwnerId(user.uid);
-      window.history.pushState({}, '', `?id=${ref.id}`);
+      alert("Saved!");
+    } catch (error) {
+      console.error('Error saving graph:', error);
+      alert('グラフの保存に失敗しました。');
+    } finally {
+      setSaving(false);
     }
-    alert("Saved!");
   };
 
   const handleAllowEditChange = async (nextAllowEdit) => {
@@ -298,23 +310,37 @@ export default function App() {
     }));
   };
 
-  const applyImportedGraph = ({ nodes, links, title: importedTitle, presetType: importedPreset }) => {
-    graph.setNodes(nodes);
-    graph.setLinks(links);
-    graph.setSelectedNodeId(null);
+  const syncGraphUrl = (id) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set('id', id);
+    else url.searchParams.delete('id');
+    url.searchParams.delete('focusNode');
+    window.history.replaceState(null, '', url);
+  };
+
+  const showGraph = (data, draft) => {
+    graph.setNodes(data.nodes);
+    graph.setLinks(data.links);
+    graph.setSelectedNodeId(draft?.selectedNodeId ?? null);
     graph.setSelectedLinkId(null);
     graph.setDraggingNodeId(null);
     graph.setActiveLink(null);
-    setPresetType(importedPreset || 'unity');
-    fitToNodes(nodes);
-    if (importedTitle) setTitle(importedTitle);
-    setGraphId(null);
-    setOwnerId(user?.uid || null);
-    setAllowEdit(true);
-    alert(`${importedTitle} がインポートされました！\nノード数: ${nodes.length}, 接続線数: ${links.length}`);
+    setPresetType(data.presetType || 'unity');
+    if (draft) {
+      setCanvasScale(draft.canvasScale);
+      setCanvasOffset(draft.canvasOffset);
+    } else {
+      fitToNodes(data.nodes);
+    }
+    setTitle(data.title ?? "名称未設定のシェーダー");
+    setGraphId(draft?.graphId ?? null);
+    setOwnerId(draft?.ownerId ?? user?.uid ?? null);
+    setAllowEdit(draft?.allowEdit ?? true);
+    syncGraphUrl(draft?.graphId);
   };
 
   const handleImportGraph = async (file) => {
+    if (saving || importing || isViewOnly) return;
     setImporting(true);
     try {
       if (/\.blend$/i.test(file.name)) {
@@ -334,14 +360,20 @@ export default function App() {
         if (!Array.isArray(graphs) || graphs.length === 0) {
           throw new Error('この .blend には対応するノードツリーがありません。');
         }
-        setBlendProject({ name: file.name, graphs });
+        const trees = graphs.map((tree) => ({
+          data: parseBlenderGraph(tree),
+          label: blendTreeLabel(tree)
+        }));
+        setBlendProject({ name: file.name, trees });
         return;
       }
 
       const imported = await (/\.json$/i.test(file.name)
         ? importBlenderGraphFile(file)
         : importShaderGraphFile(file));
-      applyImportedGraph(imported);
+      setBlendWorkspace(null);
+      showGraph(imported);
+      alert(`${imported.title} がインポートされました！\nノード数: ${imported.nodes.length}, 接続線数: ${imported.links.length}`);
     } catch (error) {
       alert(`インポートエラー: ${error.message}`);
     } finally {
@@ -349,14 +381,29 @@ export default function App() {
     }
   };
 
-  const handleSelectBlendTree = (tree) => {
-    try {
-      const imported = parseBlenderGraph(tree);
-      setBlendProject(null);
-      applyImportedGraph(imported);
-    } catch (error) {
-      alert(`インポートエラー: ${error.message}`);
-    }
+  const handleOpenBlendWorkspace = (trees) => {
+    if (!blendProject || !trees.length) return;
+    setBlendWorkspace({ name: blendProject.name, trees, activeIndex: 0 });
+    setBlendProject(null);
+    showGraph(trees[0].data);
+  };
+
+  const handleSwitchBlendTree = (index) => {
+    if (!blendWorkspace || isViewOnly || saving || importing || index === blendWorkspace.activeIndex) return;
+    const next = blendWorkspace.trees[index];
+    if (!next) return;
+
+    const trees = [...blendWorkspace.trees];
+    const current = trees[blendWorkspace.activeIndex];
+    trees[blendWorkspace.activeIndex] = {
+      ...current,
+      data: { nodes: graph.nodes, links: graph.links, title, presetType },
+      draft: {
+        graphId, ownerId, allowEdit, canvasScale, canvasOffset, selectedNodeId: graph.selectedNodeId
+      }
+    };
+    setBlendWorkspace({ ...blendWorkspace, trees, activeIndex: index });
+    showGraph(next.data, next.draft);
   };
 
   const handleAddNodeAtCenter = () => {
@@ -414,13 +461,20 @@ export default function App() {
       <div className="relative isolate flex min-h-0 min-w-0 flex-1">
         <Toolbar
           title={title} setTitle={setTitle}
-          onAdd={handleAddNodeAtCenter} onSave={handleSave} onShare={() => setShowShare(true)}
+          onAdd={handleAddNodeAtCenter} onSave={handleSave}
+          onShare={() => {
+            if (graphId) setShowShare(true);
+            else alert('共有するツリーを先に保存してください。');
+          }}
           isViewOnly={isViewOnly}
           onCategoriesClick={() => setShowCategoryManager(true)}
           presetType={presetType}
           onPresetTypeChange={setPresetType}
           onImport={handleImportGraph}
           importing={importing}
+          saving={saving}
+          blendWorkspace={window.self === window.top ? blendWorkspace : null}
+          onBlendTreeChange={handleSwitchBlendTree}
         />
         <Canvas
           graph={graph}
@@ -449,7 +503,7 @@ export default function App() {
       {blendProject && (
         <BlendTreeDialog
           project={blendProject}
-          onSelect={handleSelectBlendTree}
+          onSelect={handleOpenBlendWorkspace}
           onClose={() => setBlendProject(null)}
         />
       )}
