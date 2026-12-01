@@ -1,6 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { X, Search } from 'lucide-react';
 import { UNITY_PRESET_NODES, PRESET_NODE_COLORS } from '../data/unityNodes';
+import { BLENDER_PRESET_NODES } from '../data/blenderNodes';
+
+const EMPTY_NODES = [];
 
 const NodeSearchModal = ({ onSelectNode, onClose, presetType }) => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -8,7 +11,7 @@ const NodeSearchModal = ({ onSelectNode, onClose, presetType }) => {
   const [filteredNodes, setFilteredNodes] = useState([]);
 
   // 表示するノード一覧を決定
-  const availableNodes = presetType === 'unity' ? UNITY_PRESET_NODES : [];
+  const availableNodes = presetType === 'unity' ? UNITY_PRESET_NODES : BLENDER_PRESET_NODES[presetType] || EMPTY_NODES;
 
   // フィルタリング処理
   useEffect(() => {
@@ -50,7 +53,7 @@ const NodeSearchModal = ({ onSelectNode, onClose, presetType }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [filteredNodes, selectedIndex, onSelectNode, onClose]);
 
-  if (presetType !== 'unity' || availableNodes.length === 0) {
+  if (availableNodes.length === 0) {
     return null;
   }
 
@@ -107,7 +110,7 @@ const NodeSearchModal = ({ onSelectNode, onClose, presetType }) => {
               >
                 <div
                   className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: PRESET_NODE_COLORS[node.category] || '#d97706' }}
+                  style={{ backgroundColor: node.color || PRESET_NODE_COLORS[node.category] || '#d97706' }}
                 />
                 <div className="flex-1">
                   <div className="text-sm font-semibold">{node.name}</div>

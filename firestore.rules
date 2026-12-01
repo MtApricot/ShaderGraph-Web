@@ -1,0 +1,40 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /graphs/{graphId} {
+      function signedIn() {
+        return request.auth != null;
+      }
+
+      function isOwner() {
+        return signedIn() && resource.data.get('ownerId', null) == request.auth.uid;
+      }
+
+      function hasGraphData() {
+        return request.resource.data.title is string
+          && request.resource.data.nodes is list
+          && request.resource.data.links is list
+          && request.resource.data.get('allowEdit', true) is bool;
+      }
+
+      // Share and embed URLs point to an individual graph.
+      allow get: if true;
+
+      allow create: if signedIn()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.allowEdit is bool
+        && hasGraphData();
+
+      allow update: if hasGraphData() && (
+        (isOwner()
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['title', 'nodes', 'links', 'presetType', 'categories', 'allowEdit', 'updatedAt']))
+        || (signedIn()
+          && resource.data.get('allowEdit', true) == true
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['title', 'nodes', 'links', 'presetType', 'categories', 'updatedAt']))
+      );
+    }
+  }
+}
