@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { db, auth } from './api/firebase';
 import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
-import { doc, getDoc, setDoc, addDoc, collection } from 'firebase/firestore';
+import { doc, getDoc, setDoc, addDoc, collection, updateDoc } from 'firebase/firestore';
 import { useGraph } from './hooks/useGraph';
 import Toolbar from './components/Toolbar';
+import GraphToast from './components/GraphToast';
 import Canvas from './components/Canvas';
 import Inspector from './components/Inspector';
 import ShareModal from './components/ShareModal';
@@ -16,6 +17,31 @@ import BlendTreeDialog from './components/BlendTreeDialog';
 import { NODE_WIDTH, nodeHeight } from './data/nodeLayout';
 
 import { clampScale } from './data/canvasZoom';
+import { downloadGraphBackup, importGraphBackup } from './data/graphBackup';
+
+let pendingSignIn;
+function ensureGraphUser() {
+  if (!pendingSignIn) {
+    pendingSignIn = auth.authStateReady()
+      .then(async () => auth.currentUser || (await signInAnonymously(auth)).user)
+      .finally(() => { pendingSignIn = null; });
+  }
+  return pendingSignIn;
+}
+
+function saveErrorMessage(error) {
+  switch (error.code) {
+    case 'permission-denied':
+      return 'Firestore が保存を拒否しました。保存先プロジェクトのセキュリティルールと、このグラフの編集権限を確認してください。';
+    case 'auth/operation-not-allowed':
+      return 'Firebase で匿名ログインが無効なため保存できません。';
+    case 'auth/network-request-failed':
+    case 'unavailable':
+      return '保存先に接続できません。ネットワーク接続を確認して再試行してください。';
+    default:
+      return error.code ? `グラフを保存できませんでした（${error.code}）。` : 'グラフを保存できませんでした。';
+  }
+}
 
 const NODE_MARGIN = 20;
 
@@ -76,6 +102,9 @@ export default function App() {
   const [blendProject, setBlendProject] = useState(null);
   const [blendWorkspace, setBlendWorkspace] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [saveFailure, setSaveFailure] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const dismissNotice = useCallback(() => setNotice(null), []);
   const modalOpen = Boolean(blendProject || showCategoryManager || showShare);
   const [categories, setCategories] = useState({
     input: '#3b82f6',
@@ -85,8 +114,10 @@ export default function App() {
   });
 
   useEffect(() => {
-    signInAnonymously(auth);
-    onAuthStateChanged(auth, setUser);
+    const unsubscribe = onAuthStateChanged(auth, setUser);
+    const ready = ensureGraphUser().catch((error) => {
+      console.error('Firebase sign-in failed:', error);
+    });
 
     const params = new URLSearchParams(window.location.search);
     const id = params.get('id');
@@ -94,7 +125,7 @@ export default function App() {
     setForceViewOnly(editParam === 'false');
     if (id) {
       setGraphId(id);
-      getDoc(doc(db, 'graphs', id)).then(snap => {
+      ready.then(() => getDoc(doc(db, 'graphs', id))).then(snap => {
         if (snap.exists()) {
           const data = snap.data();
           graph.setNodes(data.nodes);
@@ -128,6 +159,7 @@ export default function App() {
       setOwnerId(null);
       setIsLoading(false);
     }
+    return unsubscribe;
   }, []);
 
   useEffect(() => {
@@ -181,64 +213,63 @@ export default function App() {
   };
 
   const handleSave = async () => {
-    if (!user || isViewOnly || saving || importing) return;
+    if (isViewOnly || saving || importing) return;
     setSaving(true);
+    setSaveFailure(null);
+    dismissNotice();
+    const snapshot = { nodes: graph.nodes, links: graph.links, title, categories, presetType };
 
     try {
+      const currentUser = await ensureGraphUser();
       if (graphId) {
         const graphRef = doc(db, 'graphs', graphId);
         const latestSnap = await getDoc(graphRef);
         if (!latestSnap.exists()) {
-          alert('グラフが見つかりませんでした。');
+          setSaveFailure({ message: '保存先のグラフが見つかりません。', graph: snapshot });
           return;
         }
 
         const latest = latestSnap.data();
         const latestOwnerId = latest.ownerId || null;
         const latestAllowEdit = latest.allowEdit ?? true;
-        const isOwnerNow = latestOwnerId === user.uid;
+        const isOwnerNow = latestOwnerId === currentUser.uid;
         const canEditNow = isOwnerNow || latestAllowEdit;
 
         if (!canEditNow || forceViewOnly) {
-          alert('このグラフを編集する権限がありません。');
+          setSaveFailure({ message: 'このグラフを編集する権限がありません。', graph: snapshot });
           return;
         }
 
         const data = {
-          nodes: graph.nodes,
-          links: graph.links,
-          title,
-          categories,
-          presetType,
+          ...snapshot,
           // 共有設定はオーナーだけが変更できる
-          allowEdit: isOwnerNow ? allowEdit : latestAllowEdit,
-          ownerId: latestOwnerId,
+          ...(isOwnerNow && { allowEdit }),
           updatedAt: Date.now()
         };
 
-        await setDoc(graphRef, data);
+        await updateDoc(graphRef, data);
       } else {
         const data = {
-          nodes: graph.nodes,
-          links: graph.links,
-          title,
-          categories,
-          presetType,
+          ...snapshot,
           allowEdit,
-          ownerId: user.uid,
+          ownerId: currentUser.uid,
           updatedAt: Date.now()
         };
 
         const ref = await addDoc(collection(db, 'graphs'), data);
         setGraphId(ref.id);
-        setOwnerId(user.uid);
+        setOwnerId(currentUser.uid);
         if (blendWorkspace) syncGraphUrl(ref.id);
         else window.history.pushState({}, '', `?id=${ref.id}`);
       }
-      alert("Saved!");
+      setNotice({
+        kind: 'success',
+        title: 'グラフを保存しました',
+        detail: snapshot.title.trim() || '名称未設定のグラフ'
+      });
     } catch (error) {
       console.error('Error saving graph:', error);
-      alert('グラフの保存に失敗しました。');
+      setSaveFailure({ message: saveErrorMessage(error), graph: snapshot });
     } finally {
       setSaving(false);
     }
@@ -319,6 +350,7 @@ export default function App() {
   };
 
   const showGraph = (data, draft) => {
+    setSaveFailure(null);
     graph.setNodes(data.nodes);
     graph.setLinks(data.links);
     graph.setSelectedNodeId(draft?.selectedNodeId ?? null);
@@ -342,6 +374,7 @@ export default function App() {
   const handleImportGraph = async (file) => {
     if (saving || importing || isViewOnly) return;
     setImporting(true);
+    dismissNotice();
     try {
       if (/\.blend$/i.test(file.name)) {
         if (file.size === 0 || file.size > 512 * 1024 * 1024) {
@@ -368,14 +401,25 @@ export default function App() {
         return;
       }
 
-      const imported = await (/\.json$/i.test(file.name)
-        ? importBlenderGraphFile(file)
-        : importShaderGraphFile(file));
+      const readGraph = /\.shadergraph-web\.json$/i.test(file.name) ? importGraphBackup
+        : /\.json$/i.test(file.name) ? importBlenderGraphFile : importShaderGraphFile;
+      const imported = await readGraph(file);
       setBlendWorkspace(null);
       showGraph(imported);
-      alert(`${imported.title} がインポートされました！\nノード数: ${imported.nodes.length}, 接続線数: ${imported.links.length}`);
+      if (imported.categories && typeof imported.categories === 'object' && !Array.isArray(imported.categories)) {
+        setCategories(imported.categories);
+      }
+      setNotice({
+        kind: 'success',
+        title: 'グラフを読み込みました',
+        detail: `${imported.title || file.name} · ${imported.nodes.length} ノード · ${imported.links.length} 接続`
+      });
     } catch (error) {
-      alert(`インポートエラー: ${error.message}`);
+      setNotice({
+        kind: 'error',
+        title: '読み込みに失敗しました',
+        detail: error.message
+      });
     } finally {
       setImporting(false);
     }
@@ -386,6 +430,11 @@ export default function App() {
     setBlendWorkspace({ name: blendProject.name, trees, activeIndex: 0 });
     setBlendProject(null);
     showGraph(trees[0].data);
+    setNotice({
+      kind: 'success',
+      title: `${trees.length} 件のノードツリーを読み込みました`,
+      detail: blendProject.name
+    });
   };
 
   const handleSwitchBlendTree = (index) => {
@@ -473,6 +522,8 @@ export default function App() {
           onImport={handleImportGraph}
           importing={importing}
           saving={saving}
+          saveFailure={saveFailure}
+          onDownloadBackup={() => downloadGraphBackup(saveFailure.graph)}
           blendWorkspace={window.self === window.top ? blendWorkspace : null}
           onBlendTreeChange={handleSwitchBlendTree}
         />
@@ -524,6 +575,7 @@ export default function App() {
         isOpen={showCategoryManager}
         onClose={() => setShowCategoryManager(false)}
       />
+      {notice && <GraphToast notice={notice} onDismiss={dismissNotice} />}
       {showNodeSearchModal && (
         <NodeSearchModal
           onSelectNode={handleSelectPresetNode}

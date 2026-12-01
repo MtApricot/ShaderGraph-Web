@@ -105,6 +105,14 @@ Unity の `.shadergraph` は、ツールバーのアップロードボタンか�
 
 Blender から読み込んだ入力値はノード上とインスペクターで確認できます。接続済みの入力には、インスペクターに未接続時の値が表示されます。以前に読み込んだグラフの値を確認するには、元の `.blend` を読み込み直すか、更新したアドオンで JSON を書き出し直してください。対応範囲は Web 上でのグラフの閲覧、編集、保存、共有までです。
 
+## グラフの保存
+
+Firestore の `graphs` コレクションには [firestore.rules](firestore.rules) のアクセス制御を適用します。既に別のコレクションのルールがある場合は、そのルールを維持したうえで `graphs` の定義を統合します。対象プロジェクトの権限を持つアカウントで `firebase deploy --only firestore:rules --project <プロジェクトID>` を実行して反映します。
+
+ルールは `firebase emulators:exec --only firestore --project demo-shadergraph "node scripts/verify_firestore_rules.mjs"` で検証できます。
+
+クラウド保存に失敗した場合は、ツールバーの「バックアップを保存」から `.shadergraph-web.json` をダウンロードできます。復元するときは同じファイルをアップロードします。
+
 ## 運用ルール（厳守）
 
 - `.env` や API キーをコミットしないこと。

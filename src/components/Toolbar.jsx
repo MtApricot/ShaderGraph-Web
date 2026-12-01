@@ -10,7 +10,7 @@ const presetOptions = [
     { value: 'blender-compositor', label: 'Blender コンポジット' }
 ];
 
-const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesClick,presetType,onPresetTypeChange,onImport,importing,saving,blendWorkspace,onBlendTreeChange }) => {
+const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesClick,presetType,onPresetTypeChange,onImport,importing,saving,saveFailure,onDownloadBackup,blendWorkspace,onBlendTreeChange }) => {
     return (
         <div className="absolute top-2 left-2 z-[2100] flex max-w-[calc(100%-1rem)] flex-wrap items-center gap-1.5 sm:top-4 sm:left-4 sm:max-w-[calc(100%-2rem)] bg-[#252525] p-2 rounded-lg border border-[#444] shadow-2xl">
             <input
@@ -92,6 +92,15 @@ const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesCl
                   disabled={importing || saving}
                   className="flex-1"
                 />
+              </div>
+            )}
+            {saveFailure && !isViewOnly && (
+              <div role="alert" className="flex min-w-0 basis-full flex-wrap items-center gap-2 border-t border-[#444] pt-2 text-xs text-amber-200">
+                <span className="min-w-0 flex-1">{saveFailure.message}</span>
+                <button type="button" onClick={onDownloadBackup}
+                  className="rounded border border-[#666] px-2 py-1 text-white hover:bg-[#444]">
+                  バックアップを保存
+                </button>
               </div>
             )}
         </div>
