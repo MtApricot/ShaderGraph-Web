@@ -2,15 +2,36 @@ import React from 'react';
 import { Trash2, Settings, Plus, X, Layers, LogIn, LogOut, Palette, Tags } from 'lucide-react';
 import ColorPalette from './ColorPalette';
 import { formatBlenderValue } from '../data/blenderNodes';
+import { blenderColorToHex, hexToBlenderColor, isBlenderColorPort } from '../data/blenderColor';
 
-function PortValue({ port, linked }) {
-  if (!linked && port.defaultValue === undefined) return null;
+function PortValue({ port, linked, onChange }) {
+  const value = port.defaultValue;
+  if (!linked && value === undefined) return null;
+
+  const color = isBlenderColorPort(port) ? blenderColorToHex(value) : null;
   return (
-    <div className="px-2 text-[#ccc]">
-      {linked && <span className="mr-2 text-[#aaa]">接続済み</span>}
-      {port.defaultValue !== undefined && (
-        <span className="break-all tabular-nums">
-          {linked && '未接続時の値 '}{formatBlenderValue(port.defaultValue)}
+    <div className="mt-1 flex flex-wrap items-center gap-2 px-2">
+      {linked && (
+        <span className="text-[#aaa]">{value === undefined ? '接続済み' : '接続済み · 未接続時の値'}</span>
+      )}
+      {color ? (
+        <div className="flex items-center gap-2">
+          {onChange ? (
+            <input type="color" value={color}
+              aria-label={`${port.name} の色を選択`}
+              className="h-7 w-12 cursor-pointer rounded border border-[#555] bg-[#222]"
+              onChange={(event) => onChange(hexToBlenderColor(event.target.value, value[3]))} />
+          ) : (
+            <span className="h-5 w-9 rounded border border-white/25" style={{ backgroundColor: color }} />
+          )}
+          <span className="font-mono text-sm text-white" title={formatBlenderValue(value)}>
+            {color.toUpperCase()} <span className="text-xs text-[#ccc]">A {formatBlenderValue(value[3], true)}</span>
+          </span>
+        </div>
+      ) : value !== undefined && (
+        <span className="break-all rounded bg-[#222] px-2 py-0.5 font-mono text-sm font-semibold tabular-nums text-white"
+          title={formatBlenderValue(value)}>
+          {formatBlenderValue(value)}
         </span>
       )}
     </div>
@@ -129,7 +150,7 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
                 <div className="flex items-center gap-2">
                   <input
                     value={port.name}
-                    onChange={(e) => updatePort(selectedNode.id, 'inputs', index, e.target.value)}
+                    onChange={(e) => updatePort(selectedNode.id, 'inputs', index, { name: e.target.value })}
                     disabled={isViewOnly}
                     className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
                     placeholder="Port Name"
@@ -144,7 +165,9 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
                     </button>
                   )}
                 </div>
-                <PortValue port={port} linked={linkedInputs?.has(port.id)} />
+                <PortValue port={port} linked={linkedInputs?.has(port.id)}
+                  onChange={isViewOnly ? undefined : (defaultValue) =>
+                    updatePort(selectedNode.id, 'inputs', index, { defaultValue })} />
               </div>
             ))}
             {selectedNode.inputs.length === 0 && (
@@ -177,7 +200,7 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
                 <div className="flex items-center gap-2">
                   <input
                     value={port.name}
-                    onChange={(e) => updatePort(selectedNode.id, 'outputs', index, e.target.value)}
+                    onChange={(e) => updatePort(selectedNode.id, 'outputs', index, { name: e.target.value })}
                     disabled={isViewOnly}
                     className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
                     placeholder="Port Name"
@@ -192,7 +215,9 @@ const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, ad
                     </button>
                   )}
                 </div>
-                <PortValue port={port} />
+                <PortValue port={port}
+                  onChange={isViewOnly ? undefined : (defaultValue) =>
+                    updatePort(selectedNode.id, 'outputs', index, { defaultValue })} />
               </div>
             ))}
             {selectedNode.outputs.length === 0 && (

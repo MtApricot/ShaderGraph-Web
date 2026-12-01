@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Node from './Node';
+import { NODE_WIDTH, nodeHeight, portCenterY } from '../data/nodeLayout';
 
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 2.5;
@@ -77,9 +78,8 @@ const Canvas = ({
     const index = ports.findIndex(p => p.id === portId);
     const safeIndex = index >= 0 ? index : 0;
     
-    // Exact center calculation matching Node.jsx: 46 + index*32
-    const x = type === 'input' ? node.x : node.x + 200;
-    const y = node.y + 46 + (safeIndex * 32); 
+    const x = type === 'input' ? node.x : node.x + NODE_WIDTH;
+    const y = node.y + portCenterY(node, type, safeIndex);
     return { x, y };
   };
 
@@ -154,11 +154,8 @@ const Canvas = ({
 
     return nodes.some(node => {
       if (excludeIds.includes(node.id)) return false;
-      const numPorts = Math.max(node.inputs.length, node.outputs.length);
-      const h = 34 + (numPorts * 32); 
-      const w = 200;
-      return xMax > node.x && xMin < (node.x + w) &&
-             yMax > node.y && yMin < (node.y + h);
+      return xMax > node.x && xMin < (node.x + NODE_WIDTH) &&
+             yMax > node.y && yMin < (node.y + nodeHeight(node));
     });
   };
 
@@ -320,15 +317,13 @@ const Canvas = ({
             <mask id="nodes-mask">
               <rect x="-100000" y="-100000" width="200000" height="200000" fill="white" />
               {nodes.map(node => {
-                const numPorts = Math.max(node.inputs.length, node.outputs.length);
-                const height = 34 + (numPorts * 32); 
                 return (
                   <rect 
                     key={node.id}
                     x={node.x - 4} 
                     y={node.y - 4} 
-                    width={208} 
-                    height={height + 8} 
+                    width={NODE_WIDTH + 8}
+                    height={nodeHeight(node) + 8}
                     rx={12}
                     fill="black" 
                   />

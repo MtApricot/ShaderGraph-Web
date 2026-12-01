@@ -13,26 +13,20 @@ import { createPresetNode, importShaderGraphFile } from './data/unityNodes';
 import { importBlenderGraphFile, parseBlenderGraph } from './data/blenderNodes';
 import BlendTreeDialog from './components/BlendTreeDialog';
 
-const NODE_WIDTH = 200;
-const NODE_MARGIN = 20;
+import { NODE_WIDTH, nodeHeight } from './data/nodeLayout';
 
-const estimateNodeHeight = (node) => {
-  const inputCount = Array.isArray(node?.inputs) ? node.inputs.length : 0;
-  const outputCount = Array.isArray(node?.outputs) ? node.outputs.length : 0;
-  const rowCount = Math.max(inputCount, outputCount, 1);
-  return 52 + rowCount * 32;
-};
+const NODE_MARGIN = 20;
 
 const isOverlapping = (a, b) => {
   const ax1 = a.x - NODE_MARGIN;
   const ay1 = a.y - NODE_MARGIN;
   const ax2 = a.x + NODE_WIDTH + NODE_MARGIN;
-  const ay2 = a.y + estimateNodeHeight(a) + NODE_MARGIN;
+  const ay2 = a.y + nodeHeight(a) + NODE_MARGIN;
 
   const bx1 = b.x - NODE_MARGIN;
   const by1 = b.y - NODE_MARGIN;
   const bx2 = b.x + NODE_WIDTH + NODE_MARGIN;
-  const by2 = b.y + estimateNodeHeight(b) + NODE_MARGIN;
+  const by2 = b.y + nodeHeight(b) + NODE_MARGIN;
 
   return ax1 < bx2 && ax2 > bx1 && ay1 < by2 && ay2 > by1;
 };
@@ -139,7 +133,7 @@ export default function App() {
 
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     nodes.forEach((n) => {
-      const h = estimateNodeHeight(n);
+      const h = nodeHeight(n);
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
       maxX = Math.max(maxX, n.x + NODE_WIDTH);
@@ -169,7 +163,7 @@ export default function App() {
     if (!canvasEl) return;
     const rect = canvasEl.getBoundingClientRect();
     const padding = 40;
-    const nodeH = estimateNodeHeight(node);
+    const nodeH = nodeHeight(node);
     const contentW = NODE_WIDTH;
     const contentH = nodeH;
     const scaleX = (rect.width - padding * 2) / contentW;
@@ -263,11 +257,13 @@ export default function App() {
     return !allowEdit;
   }, [forceViewOnly, graphId, user, ownerId, allowEdit]);
 
-  const updatePort = (nodeId, type, index, value) => {
-    graph.setNodes(graph.nodes.map((node) => {
+  const updatePort = (nodeId, type, index, changes) => {
+    if (isViewOnly) return;
+    graph.setNodes((nodes) => nodes.map((node) => {
       if (node.id !== nodeId) return node;
       const ports = [...node[type]];
-      ports[index] = { ...ports[index], name: value };
+      if (!ports[index]) return node;
+      ports[index] = { ...ports[index], ...changes };
       return { ...node, [type]: ports };
     }));
   };

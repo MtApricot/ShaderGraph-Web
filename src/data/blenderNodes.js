@@ -52,7 +52,8 @@ const isValue = (value) => isScalar(value)
 function preset(name, category, subCategory, inputs, outputs, tag = subCategory.toUpperCase(), defaults = {}) {
   const ports = (names) => names.map((name) => ({
     name,
-    ...(Object.hasOwn(defaults, name) && { defaultValue: defaults[name] })
+    ...(Object.hasOwn(defaults, name) && { defaultValue: defaults[name] }),
+    ...(Array.isArray(defaults[name]) && defaults[name].length === 4 && { valueType: 'NodeSocketColor' })
   }));
   return { name, category, subCategory, color: blenderNodeColor(tag), inputs: ports(inputs), outputs: ports(outputs) };
 }
@@ -65,7 +66,9 @@ const noiseTexture = preset(
 
 export const BLENDER_PRESET_NODES = {
   'blender-shader': [
-    preset('Principled BSDF', 'Artistic', 'Shader', ['Base Color', 'Metallic', 'Roughness', 'IOR', 'Alpha', 'Normal'], ['BSDF']),
+    preset('Principled BSDF', 'Artistic', 'Shader',
+      ['Base Color', 'Metallic', 'Roughness', 'IOR', 'Alpha', 'Normal'], ['BSDF'],
+      'SHADER', { 'Base Color': [0.8, 0.8, 0.8, 1], Metallic: 0, Roughness: 0.5, IOR: 1.5, Alpha: 1 }),
     preset('Diffuse BSDF', 'Artistic', 'Shader', ['Color', 'Roughness', 'Normal'], ['BSDF']),
     preset('Mix Shader', 'Artistic', 'Shader', ['Fac', 'Shader', 'Shader'], ['Shader']),
     preset('Image Texture', 'Input', 'Texture', ['Vector'], ['Color', 'Alpha']),
