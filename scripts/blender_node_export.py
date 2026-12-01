@@ -1,6 +1,7 @@
 """Export the current Blender node editor tree to ShaderGraph-Web."""
 
 import json
+import math
 
 import bpy
 from bpy_extras.io_utils import ExportHelper
@@ -29,6 +30,42 @@ def absolute_position(node):
     return position
 
 
+# Outputs of these nodes store user-entered constants.
+CONSTANT_NODES = {"ShaderNodeValue", "ShaderNodeRGB", "CompositorNodeValue", "CompositorNodeRGB"}
+
+
+def scalar_value(value):
+    if isinstance(value, (bool, int, str)) or isinstance(value, float) and math.isfinite(value):
+        return value
+    return None
+
+
+def socket_value(socket):
+    value = getattr(socket, "default_value", None)
+    scalar = scalar_value(value)
+    if scalar is not None:
+        return scalar
+    if socket.type in {"VECTOR", "RGBA", "ROTATION"} and value is not None:
+        components = [scalar_value(component) for component in value]
+        if components and all(component is not None for component in components):
+            return components
+    return None
+
+
+def node_settings(node):
+    base_properties = bpy.types.Node.bl_rna.properties
+    settings = []
+    for prop in node.bl_rna.properties:
+        if prop.identifier in base_properties or prop.is_readonly or prop.type not in {
+            "BOOLEAN", "INT", "FLOAT", "ENUM",
+        } or getattr(prop, "is_array", False):
+            continue
+        value = scalar_value(getattr(node, prop.identifier, None))
+        if value is not None:
+            settings.append({"id": prop.identifier, "name": prop.name, "value": value})
+    return settings
+
+
 def serialize_tree(tree):
     nodes = []
     node_ids = {}
@@ -44,9 +81,13 @@ def serialize_tree(tree):
             "id": node_id,
             "title": node.label or node.name,
             "type": node.bl_idname,
+            "settings": node_settings(node),
             "x": position.x,
             "y": position.y,
         }
+        if hasattr(node, "color_tag"):
+            entry["colorTag"] = node.color_tag
+
         for direction in ("inputs", "outputs"):
             ports = []
             for index, socket in enumerate(getattr(node, direction)):
@@ -56,12 +97,18 @@ def serialize_tree(tree):
                     continue
                 port_id = f"{direction}{index}"
                 socket_ids[socket.as_pointer()] = port_id
-                ports.append({
+                port = {
                     "id": port_id,
                     "name": socket.name,
                     "valueType": socket.bl_idname,
                     "multiInput": socket.is_multi_input,
-                })
+                }
+                if (direction == "inputs" and not getattr(socket, "hide_value", False)
+                        or node.bl_idname in CONSTANT_NODES):
+                    value = socket_value(socket)
+                    if value is not None:
+                        port["defaultValue"] = value
+                ports.append(port)
             entry[direction] = ports
         nodes.append(entry)
 

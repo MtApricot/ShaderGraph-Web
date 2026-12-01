@@ -170,14 +170,15 @@ export const PRESET_NODE_COLORS = {
  */
 export function createPresetNode(nodeData, x, y, presetType = 'unity') {
   const id = `n${Date.now()}`;
-  const baseColor = PRESET_NODE_COLORS[nodeData.category] || '#d97706';
+  const baseColor = nodeData.color || PRESET_NODE_COLORS[nodeData.category] || '#d97706';
   
   const inputs = nodeData.inputs.map((port, idx) => ({
     id: port.id || `in${idx}`,
     name: port.name,
     valueType: port.valueType || null,
     rawLabel: port.rawLabel || port.name,
-    ...(port.multiInput && { multiInput: true })
+    ...(port.multiInput && { multiInput: true }),
+    ...(Object.hasOwn(port, 'defaultValue') && { defaultValue: port.defaultValue })
   }));
   
   const outputs = nodeData.outputs.map((port, idx) => ({

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Node from './Node';
 
 const MIN_SCALE = 0.2;
@@ -18,6 +18,15 @@ const Canvas = ({
   const { nodes, links, setLinks, selectedNodeId, setSelectedNodeId, selectedLinkId, setSelectedLinkId, activeLink, setActiveLink } = graph;
   const { draggingNodeId, setDraggingNodeId, setNodes } = graph;
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+
+  const linkedInputs = useMemo(() => {
+    const result = new Map();
+    for (const { toNode, toPort } of links) {
+      if (!result.has(toNode)) result.set(toNode, new Set());
+      result.get(toNode).add(toPort);
+    }
+    return result;
+  }, [links]);
 
   const getLinkKey = useCallback((l) => l.id ?? `${l.fromNode}-${l.fromPort}-${l.toNode}-${l.toPort}`, []);
 
@@ -259,7 +268,8 @@ const Canvas = ({
         {nodes.map(node => (
           <Node 
             key={node.id} 
-            node={node} 
+            node={node}
+            linkedInputs={linkedInputs.get(node.id)}
             isSelected={selectedNodeId === node.id}
             isViewOnly={isViewOnly}
             onSelect={(e) => { 

@@ -46,3 +46,35 @@ await assert.rejects(read({ ...geometry, treeType: 'UnsupportedTree' }), /ノー
 await assert.rejects(read({ ...geometry, links: [{ ...link, toPort: 'missing' }] }), /不正/);
 await assert.rejects(read({ ...geometry, nodes: [sample.nodes[0], sample.nodes[0]] }), /不正/);
 console.log('Blender graph import checks passed');
+
+const settings = [
+  { id: 'noise_dimensions', name: 'Dimensions', value: '4D' },
+  { id: 'normalize', name: 'Normalize', value: false }
+];
+const values = [7.25, 0, false, [0.1, 0.2, 0.3, 1], '', 12];
+const noise = {
+  id: 'noise', type: 'ShaderNodeTexNoise', title: 'Custom Label',
+  colorTag: 'TEXTURE', x: 0, y: 10, settings, outputs: [],
+  inputs: values.map((defaultValue, index) => ({ id: `in${index}`, name: `Input ${index}`, defaultValue }))
+};
+const cases = [
+  ['ShaderNodeTree', noise, '#79461d'],
+  ['GeometryNodeTree', { ...noise, colorTag: 'GEOMETRY' }, '#1d725e'],
+  ['CompositorNodeTree', { ...noise, colorTag: 'FILTER' }, '#412b51'],
+  ['ShaderNodeTree', { ...noise, colorTag: undefined }, '#79461d']
+];
+for (const [treeType, node, color] of cases) {
+  const graph = await read({ ...sample, treeType, nodes: [node], links: [] });
+  const [imported] = graph.nodes;
+  assert.equal(imported.color, color);
+  assert.deepEqual(imported.settings, settings);
+  assert.deepEqual(imported.inputs.map((port) => port.defaultValue), values);
+  assert.deepEqual(JSON.parse(JSON.stringify(imported)), imported);
+}
+for (const presetType of ['blender-shader', 'blender-geometry']) {
+  const definition = BLENDER_PRESET_NODES[presetType].find(({ name }) => name === 'Noise Texture');
+  const preset = createPresetNode(definition, 0, 0, presetType);
+  assert.equal(preset.color, '#79461d');
+  assert.equal(preset.inputs.find(({ name }) => name === 'Distortion').defaultValue, 0);
+}
+console.log('Blender node values and theme colors passed');

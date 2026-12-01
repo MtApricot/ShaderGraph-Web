@@ -440,6 +440,7 @@ export default function App() {
       
       <Inspector 
         selectedNode={graph.nodes.find(n => n.id === graph.selectedNodeId)}
+        links={graph.links}
         updateNode={graph.updateNode} deleteNode={graph.deleteNode}
         updatePort={updatePort}
         addPort={addPort}

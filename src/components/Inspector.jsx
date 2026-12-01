@@ -1,9 +1,28 @@
 import React from 'react';
 import { Trash2, Settings, Plus, X, Layers, LogIn, LogOut, Palette, Tags } from 'lucide-react';
 import ColorPalette from './ColorPalette';
+import { formatBlenderValue } from '../data/blenderNodes';
 
-const Inspector = ({ selectedNode, updateNode, deleteNode, updatePort, addPort, removePort, isViewOnly, onClose, categories, onCategoriesChange, onOpenCategories }) => {
+function PortValue({ port, linked }) {
+  if (!linked && port.defaultValue === undefined) return null;
+  return (
+    <div className="px-2 text-[#ccc]">
+      {linked && <span className="mr-2 text-[#aaa]">接続済み</span>}
+      {port.defaultValue !== undefined && (
+        <span className="break-all tabular-nums">
+          {linked && '未接続時の値 '}{formatBlenderValue(port.defaultValue)}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const Inspector = ({ selectedNode, links, updateNode, deleteNode, updatePort, addPort, removePort, isViewOnly, onClose, categories, onCategoriesChange, onOpenCategories }) => {
   if (!selectedNode) return null;
+
+  const linkedInputs = selectedNode.presetType?.startsWith('blender-')
+    ? new Set(links.filter((link) => link.toNode === selectedNode.id).map((link) => link.toPort))
+    : null;
 
   return (
     <div className="w-80 bg-[#1c1c1c] border-l border-[#333] transition-all flex flex-col shadow-2xl z-40 h-full text-[#e0e0e0] font-sans">
@@ -77,6 +96,17 @@ const Inspector = ({ selectedNode, updateNode, deleteNode, updatePort, addPort, 
 
         <div className="h-px bg-[#333] my-4" />
 
+        {selectedNode.settings?.length > 0 && (
+          <dl className="grid grid-cols-2 gap-2">
+            {selectedNode.settings.map(({ id, name, value }) => (
+              <React.Fragment key={id}>
+                <dt className="text-[#aaa]">{name}</dt>
+                <dd className="break-all tabular-nums">{formatBlenderValue(value, true)}</dd>
+              </React.Fragment>
+            ))}
+          </dl>
+        )}
+
         {/* Inputs Section */}
         <div>
           <div className="flex justify-between items-center mb-3">
@@ -95,23 +125,26 @@ const Inspector = ({ selectedNode, updateNode, deleteNode, updatePort, addPort, 
           
           <div className="space-y-2">
             {selectedNode.inputs.map((port, index) => (
-              <div key={port.id} className="flex gap-2 items-center group">
-                <input 
-                  value={port.name} 
-                  onChange={(e) => updatePort(selectedNode.id, 'inputs', index, e.target.value)}
-                  disabled={isViewOnly}
-                  className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
-                  placeholder="Port Name"
-                />
-                {!isViewOnly && (
-                  <button 
-                    onClick={() => removePort(selectedNode.id, 'inputs', index)} 
-                    className="text-[#666] hover:text-red-500 p-1.5 rounded hover:bg-[#333] transition-colors"
-                    title="Remove Port"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
+              <div key={port.id}>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={port.name}
+                    onChange={(e) => updatePort(selectedNode.id, 'inputs', index, e.target.value)}
+                    disabled={isViewOnly}
+                    className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
+                    placeholder="Port Name"
+                  />
+                  {!isViewOnly && (
+                    <button
+                      onClick={() => removePort(selectedNode.id, 'inputs', index)}
+                      className="text-[#666] hover:text-red-500 p-1.5 rounded hover:bg-[#333] transition-colors"
+                      title="Remove Port"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+                <PortValue port={port} linked={linkedInputs?.has(port.id)} />
               </div>
             ))}
             {selectedNode.inputs.length === 0 && (
@@ -140,23 +173,26 @@ const Inspector = ({ selectedNode, updateNode, deleteNode, updatePort, addPort, 
           
           <div className="space-y-2">
             {selectedNode.outputs.map((port, index) => (
-              <div key={port.id} className="flex gap-2 items-center group">
-                <input 
-                  value={port.name} 
-                  onChange={(e) => updatePort(selectedNode.id, 'outputs', index, e.target.value)}
-                  disabled={isViewOnly}
-                  className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
-                  placeholder="Port Name"
-                />
-                {!isViewOnly && (
-                  <button 
-                    onClick={() => removePort(selectedNode.id, 'outputs', index)} 
-                    className="text-[#666] hover:text-red-500 p-1.5 rounded hover:bg-[#333] transition-colors"
-                    title="Remove Port"
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                )}
+              <div key={port.id}>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={port.name}
+                    onChange={(e) => updatePort(selectedNode.id, 'outputs', index, e.target.value)}
+                    disabled={isViewOnly}
+                    className="flex-grow bg-[#2a2a2a] border border-[#444] rounded px-2 py-1.5 outline-none focus:border-[#3b82f6] transition-all disabled:opacity-50"
+                    placeholder="Port Name"
+                  />
+                  {!isViewOnly && (
+                    <button
+                      onClick={() => removePort(selectedNode.id, 'outputs', index)}
+                      className="text-[#666] hover:text-red-500 p-1.5 rounded hover:bg-[#333] transition-colors"
+                      title="Remove Port"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
+                <PortValue port={port} />
               </div>
             ))}
             {selectedNode.outputs.length === 0 && (

@@ -110,7 +110,7 @@ const NodeSearchModal = ({ onSelectNode, onClose, presetType }) => {
               >
                 <div
                   className="w-3 h-3 rounded-full"
-                  style={{ backgroundColor: PRESET_NODE_COLORS[node.category] || '#d97706' }}
+                  style={{ backgroundColor: node.color || PRESET_NODE_COLORS[node.category] || '#d97706' }}
                 />
                 <div className="flex-1">
                   <div className="text-sm font-semibold">{node.name}</div>
