@@ -168,7 +168,7 @@ export const PRESET_NODE_COLORS = {
  * @param {number} y - Y座標
  * @returns {Object} ノードオブジェクト
  */
-export function createPresetNode(nodeData, x, y) {
+export function createPresetNode(nodeData, x, y, presetType = 'unity') {
   const id = `n${Date.now()}`;
   const baseColor = PRESET_NODE_COLORS[nodeData.category] || '#d97706';
   
@@ -176,7 +176,8 @@ export function createPresetNode(nodeData, x, y) {
     id: port.id || `in${idx}`,
     name: port.name,
     valueType: port.valueType || null,
-    rawLabel: port.rawLabel || port.name
+    rawLabel: port.rawLabel || port.name,
+    ...(port.multiInput && { multiInput: true })
   }));
   
   const outputs = nodeData.outputs.map((port, idx) => ({
@@ -195,7 +196,7 @@ export function createPresetNode(nodeData, x, y) {
     color: baseColor,
     inputs,
     outputs,
-    presetType: 'unity',
+    presetType,
     originalNodeData: nodeData
   };
 }

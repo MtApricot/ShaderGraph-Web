@@ -1,7 +1,7 @@
 import React from "react";
 import {Plus,Save,Share2,Eye,Tags,Upload} from "lucide-react";
 
-const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesClick,presetType,onPresetTypeChange,onImport }) => {
+const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesClick,presetType,onPresetTypeChange,onImport,importing }) => {
     return (
         <div className="absolute top-4 left-4 z-50 flex items-center gap-2 bg-[#252525] p-2 rounded-lg border border-[#444] shadow-2xl">
             <input
@@ -9,7 +9,7 @@ const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesCl
                 onChange={(e) => !isViewOnly && setTitle(e.target.value)}
                 disabled={isViewOnly}
                 className="bg-transparent border-none focus:ring-0 font-bold px-2 w-48 text-sm outline-none text-white"
-                placeholder="Shader Name"
+                placeholder="グラフ名"
             />
             <div className="h-6 w-[1px] bg-[#444] mx-1" />
             
@@ -22,14 +22,19 @@ const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesCl
               >
                 <option value="normal">Normal</option>
                 <option value="unity">Unity</option>
-                <option value="blender">Blender</option>
+                <optgroup label="Blender">
+                  <option value="blender-shader">Blender シェーダー</option>
+                  <option value="blender-geometry">Blender ジオメトリ</option>
+                  <option value="blender-compositor">Blender コンポジット</option>
+                </optgroup>
               </select>
             )}
             <div className="h-6 w-[1px] bg-[#444] mx-1" />
             {!isViewOnly && (
               <input
                 type="file"
-                accept=".shadergraph"
+                accept=".shadergraph,.blend,.json"
+                disabled={importing}
                 onChange={(e) => {
                   if (e.target.files?.[0]) {
                     onImport(e.target.files[0]);
@@ -43,12 +48,14 @@ const Toolbar = ({ title,setTitle,onAdd,onSave,onShare,isViewOnly,onCategoriesCl
             {!isViewOnly && (
               <button 
                 onClick={() => document.getElementById('shadergraph-import-input')?.click()}
-                className="p-1.5 hover:bg-orange-600 rounded transition-colors" 
-                title="Import .shadergraph file"
+                className="p-1.5 hover:bg-orange-600 rounded transition-colors disabled:opacity-50"
+                disabled={importing}
+                title={importing ? "読み込み中…" : "Unity (.shadergraph)・Blender (.blend / .blender.json) を読み込む"}
               >
                 <Upload size={18} />
               </button>
             )}
+            {importing && <span role="status" className="text-xs">読み込み中…</span>}
             <div className="h-6 w-[1px] bg-[#444] mx-1" />
             {!isViewOnly && (
                 <>

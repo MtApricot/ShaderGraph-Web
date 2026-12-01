@@ -10,6 +10,8 @@ import ShareModal from './components/ShareModal';
 import CategoryManager from './components/CategoryManager';
 import NodeSearchModal from './components/NodeSearchModal';
 import { createPresetNode, importShaderGraphFile } from './data/unityNodes';
+import { importBlenderGraphFile, parseBlenderGraph } from './data/blenderNodes';
+import BlendTreeDialog from './components/BlendTreeDialog';
 
 const NODE_WIDTH = 200;
 const NODE_MARGIN = 20;
@@ -73,6 +75,8 @@ export default function App() {
   const [canvasScale, setCanvasScale] = useState(1);
   const [canvasOffset, setCanvasOffset] = useState({ x: 0, y: 0 });
   const [presetType, setPresetType] = useState('normal');
+  const [importing, setImporting] = useState(false);
+  const [blendProject, setBlendProject] = useState(null);
   const [categories, setCategories] = useState({
     input: '#3b82f6',
     math: '#d97706',
@@ -97,6 +101,7 @@ export default function App() {
           graph.setLinks(data.links);
           setTitle(data.title || "名称未設定のシェーダー");
           setAllowEdit(data.allowEdit ?? true);
+          setPresetType(data.presetType || 'normal');
           setOwnerId(data.ownerId);
           if (data.categories) {
             setCategories(data.categories);
@@ -154,7 +159,7 @@ export default function App() {
     const offsetX = rect.width / 2 - s * centerX;
     const offsetY = rect.height / 2 - s * centerY;
 
-    setCanvasScale(Number(s.toFixed(2)));
+    setCanvasScale(s);
     setCanvasOffset({ x: Number(offsetX.toFixed(2)), y: Number(offsetY.toFixed(2)) });
   };
 
@@ -206,6 +211,7 @@ export default function App() {
         links: graph.links,
         title,
         categories,
+        presetType,
         // 共有設定はオーナーだけが変更できる
         allowEdit: isOwnerNow ? allowEdit : latestAllowEdit,
         ownerId: latestOwnerId,
@@ -219,6 +225,7 @@ export default function App() {
         links: graph.links,
         title,
         categories,
+        presetType,
         allowEdit,
         ownerId: user.uid,
         updatedAt: Date.now()
@@ -296,31 +303,73 @@ export default function App() {
     }));
   };
 
-  const handleImportShaderGraph = async (file) => {
+  const applyImportedGraph = ({ nodes, links, title: importedTitle, presetType: importedPreset }) => {
+    graph.setNodes(nodes);
+    graph.setLinks(links);
+    graph.setSelectedNodeId(null);
+    graph.setSelectedLinkId(null);
+    graph.setDraggingNodeId(null);
+    graph.setActiveLink(null);
+    setPresetType(importedPreset || 'unity');
+    fitToNodes(nodes);
+    if (importedTitle) setTitle(importedTitle);
+    setGraphId(null);
+    setOwnerId(user?.uid || null);
+    setAllowEdit(true);
+    alert(`${importedTitle} がインポートされました！\nノード数: ${nodes.length}, 接続線数: ${links.length}`);
+  };
+
+  const handleImportGraph = async (file) => {
+    setImporting(true);
     try {
-      const { nodes: importedNodes, links: importedLinks, title: importedTitle } = await importShaderGraphFile(file);
-      // 再インポート時は既存のグラフを置き換える
-      graph.setNodes([...importedNodes]);
-      graph.setLinks([...importedLinks]);
-      
-      // ファイル名をタイトルに反映
-      if (importedTitle) {
-        setTitle(importedTitle);
+      if (/\.blend$/i.test(file.name)) {
+        if (file.size === 0 || file.size > 512 * 1024 * 1024) {
+          throw new Error('.blend ファイルは 512 MiB 以下で、空でないものを選択してください。');
+        }
+        const response = await fetch('/api/import-blend', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: file
+        });
+        if (!response.headers.get('Content-Type')?.includes('application/json')) {
+          throw new Error('.blend の読み込みには、Blender をインストールした端末で Web アプリを起動してください。');
+        }
+        const { graphs, error } = await response.json();
+        if (!response.ok) throw new Error(error);
+        if (!Array.isArray(graphs) || graphs.length === 0) {
+          throw new Error('この .blend には対応するノードツリーがありません。');
+        }
+        setBlendProject({ name: file.name, graphs });
+        return;
       }
-      
-      const sampleNames = importedNodes.slice(0, 5).map((node) => node.title).join(', ');
-      // インポート後は新規グラフとして扱い、編集可能にする
-      setGraphId(null);
-      setOwnerId(user?.uid || null);
-      setAllowEdit(true);
-      alert(`${importedTitle} がインポートされました！\nノード数: ${importedNodes.length}, 接続線数: ${importedLinks.length}${sampleNames ? `\n先頭ノード: ${sampleNames}` : ''}`);
+
+      const imported = await (/\.json$/i.test(file.name)
+        ? importBlenderGraphFile(file)
+        : importShaderGraphFile(file));
+      applyImportedGraph(imported);
     } catch (error) {
-      console.error('Import error:', error);
+      alert(`インポートエラー: ${error.message}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleSelectBlendTree = (tree) => {
+    try {
+      const imported = parseBlenderGraph(tree);
+      setBlendProject(null);
+      applyImportedGraph(imported);
+    } catch (error) {
       alert(`インポートエラー: ${error.message}`);
     }
   };
 
   const handleAddNodeAtCenter = () => {
+    if (presetType.startsWith('blender-')) {
+      setShowNodeSearchModal(true);
+      return;
+    }
+
     const canvasEl = document.getElementById('graph-canvas');
     if (!canvasEl) {
       graph.addNode();
@@ -353,7 +402,7 @@ export default function App() {
     const centerX = (rect.width / 2 - canvasOffset.x) / canvasScale;
     const centerY = (rect.height / 2 - canvasOffset.y) / canvasScale;
 
-    const draftNode = createPresetNode(nodeData, centerX - 100, centerY - 40);
+    const draftNode = createPresetNode(nodeData, centerX - 100, centerY - 40, presetType);
     const pos = findFreeNodePosition(draftNode.x, draftNode.y, graph.nodes, draftNode);
     const newNode = { ...draftNode, x: pos.x, y: pos.y };
     graph.setNodes([...graph.nodes, newNode]);
@@ -374,7 +423,8 @@ export default function App() {
         onCategoriesClick={() => setShowCategoryManager(true)}
         presetType={presetType}
         onPresetTypeChange={setPresetType}
-        onImport={handleImportShaderGraph}
+        onImport={handleImportGraph}
+        importing={importing}
       />
       <Canvas
         graph={graph}
@@ -384,7 +434,7 @@ export default function App() {
         offset={canvasOffset}
         onOffsetChange={setCanvasOffset}
         onMouseDown={() => graph.setSelectedNodeId(null)}
-        onSpaceKeyPress={() => setShowNodeSearchModal(true)}
+        onSpaceKeyPress={presetType !== 'normal' ? () => setShowNodeSearchModal(true) : undefined}
         onFitAll={() => fitToNodes(graph.nodes)}
       />
       
@@ -399,6 +449,13 @@ export default function App() {
         onCategoriesChange={setCategories}
         onOpenCategories={() => setShowCategoryManager(true)}
       />
+      {blendProject && (
+        <BlendTreeDialog
+          project={blendProject}
+          onSelect={handleSelectBlendTree}
+          onClose={() => setBlendProject(null)}
+        />
+      )}
       {showShare && (
         <ShareModal
           graphId={graphId}

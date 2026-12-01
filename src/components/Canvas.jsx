@@ -19,13 +19,13 @@ const Canvas = ({
   const { draggingNodeId, setDraggingNodeId, setNodes } = graph;
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
 
-  const getLinkKey = useCallback((l) => `${l.fromNode}-${l.fromPort}-${l.toNode}-${l.toPort}`, []);
+  const getLinkKey = useCallback((l) => l.id ?? `${l.fromNode}-${l.fromPort}-${l.toNode}-${l.toPort}`, []);
 
   // Keyboard events for deletion
   useEffect(() => {
     const handleKeyDown = (e) => {
       // Space key for search modal
-      if (e.code === 'Space' && !isViewOnly && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
+      if (e.code === 'Space' && onSpaceKeyPress && !isViewOnly && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
         e.preventDefault();
         onSpaceKeyPress?.();
       }
@@ -99,7 +99,10 @@ const Canvas = ({
         const toNode = activeLink.type === 'input' ? activeLink.nodeId : target.dataset.node;
         const toPort = activeLink.type === 'input' ? activeLink.portId : target.dataset.port;
 
-        const newLinks = links.filter((link) => !(link.toNode === toNode && link.toPort === toPort));
+        const targetPort = nodes.find((node) => node.id === toNode)?.inputs.find((port) => port.id === toPort);
+        const sameInput = (link) => link.toNode === toNode && link.toPort === toPort;
+        const newLinks = links.filter((link) => !sameInput(link)
+          || (targetPort?.multiInput && (link.fromNode !== fromNode || link.fromPort !== fromPort)));
         newLinks.push({ fromNode, fromPort, toNode, toPort });
         setLinks(newLinks);
       }
@@ -278,7 +281,7 @@ const Canvas = ({
               e.stopPropagation();
               
               // Re-plugging logic: if dragging from an input port that has a link, detach it.
-              if (type === 'input') {
+              if (type === 'input' && !node.inputs.find((port) => port.id === pId)?.multiInput) {
                 const existing = links.find(l => l.toNode === nId && l.toPort === pId);
                 if (existing) {
                   setLinks(links.filter(l => l !== existing));
