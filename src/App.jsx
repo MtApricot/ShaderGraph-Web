@@ -128,8 +128,7 @@ export default function App() {
       ready.then(() => getDoc(doc(db, 'graphs', id))).then(snap => {
         if (snap.exists()) {
           const data = snap.data();
-          graph.setNodes(data.nodes);
-          graph.setLinks(data.links);
+          graph.replaceGraph(data.nodes, data.links);
           setTitle(data.title || "名称未設定のシェーダー");
           setAllowEdit(data.allowEdit ?? true);
           setPresetType(data.presetType || 'normal');
@@ -325,19 +324,14 @@ export default function App() {
     if (!targetNode || !targetNode[type][index]) return;
     const removedPort = targetNode[type][index];
 
-    graph.setNodes(graph.nodes.map((node) => {
-      if (node.id !== nodeId) return node;
-      return {
+    graph.editGraph(({ nodes, links }) => ({
+      nodes: nodes.map((node) => node.id !== nodeId ? node : {
         ...node,
         [type]: node[type].filter((_, portIndex) => portIndex !== index)
-      };
-    }));
-
-    graph.setLinks(graph.links.filter((link) => {
-      if (type === 'inputs') {
-        return !(link.toNode === nodeId && link.toPort === removedPort.id);
-      }
-      return !(link.fromNode === nodeId && link.fromPort === removedPort.id);
+      }),
+      links: links.filter((link) => type === 'inputs'
+        ? !(link.toNode === nodeId && link.toPort === removedPort.id)
+        : !(link.fromNode === nodeId && link.fromPort === removedPort.id))
     }));
   };
 
@@ -351,8 +345,7 @@ export default function App() {
 
   const showGraph = (data, draft) => {
     setSaveFailure(null);
-    graph.setNodes(data.nodes);
-    graph.setLinks(data.links);
+    graph.replaceGraph(data.nodes, data.links, draft?.history);
     graph.setSelectedNodeId(draft?.selectedNodeId ?? null);
     graph.setSelectedLinkId(null);
     graph.setDraggingNodeId(null);
@@ -448,7 +441,8 @@ export default function App() {
       ...current,
       data: { nodes: graph.nodes, links: graph.links, title, presetType },
       draft: {
-        graphId, ownerId, allowEdit, canvasScale, canvasOffset, selectedNodeId: graph.selectedNodeId
+        graphId, ownerId, allowEdit, canvasScale, canvasOffset, selectedNodeId: graph.selectedNodeId,
+        history: graph.history
       }
     };
     setBlendWorkspace({ ...blendWorkspace, trees, activeIndex: index });
@@ -481,6 +475,7 @@ export default function App() {
     );
 
     graph.addNode(pos);
+    canvasEl.focus({ preventScroll: true });
   };
 
   const handleSelectPresetNode = (nodeData) => {
@@ -499,6 +494,7 @@ export default function App() {
     graph.setNodes([...graph.nodes, newNode]);
     graph.setSelectedNodeId(newNode.id);
     setShowNodeSearchModal(false);
+    requestAnimationFrame(() => canvasEl.focus({ preventScroll: true }));
   };
 
   if (isLoading) {
